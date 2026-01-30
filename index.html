@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Brain Reactor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  background: #0f172a;
+  color: white;
+  text-align: center;
+}
+
+.hidden { display: none; }
+
+button {
+  padding: 14px 22px;
+  margin: 10px;
+  font-size: 18px;
+  border-radius: 12px;
+  border: none;
+  background: #2563eb;
+  color: white;
+  cursor: pointer;
+}
+
+button:active { transform: scale(0.96); }
+
+.options {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+  max-width: 300px;
+  margin: 20px auto;
+}
+
+.option {
+  background: #1e293b;
+  padding: 22px;
+  font-size: 28px;
+  border-radius: 14px;
+}
+
+.option.active {
+  background: #2563eb;
+}
+
+#question {
+  font-size: 42px;
+  margin: 20px 0;
+}
+
+#timer {
+  font-size: 18px;
+  opacity: 0.8;
+}
+
+.sprinkles {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.sprinkle {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background: gold;
+  border-radius: 50%;
+  animation: fall 3s linear forwards;
+}
+
+@keyframes fall {
+  from { transform: translateY(-10px); }
+  to { transform: translateY(100vh); opacity: 0; }
+}
+</style>
+</head>
+
+<body>
+
+<!-- HOME -->
+<div id="home">
+  <h1>🧠 Brain Reactor</h1>
+  <button onclick="startSolo()">Solo Mode</button>
+  <button onclick="startFriend()">Friend Mode</button>
+</div>
+
+<!-- GAME -->
+<div id="game" class="hidden">
+  <div id="timer">3.0s</div>
+  <div id="question"></div>
+  <div class="options" id="options"></div>
+</div>
+
+<!-- RESULT -->
+<div id="result" class="hidden">
+  <h2 id="resultText"></h2>
+  <button onclick="goHome()">Home</button>
+</div>
+
+<div class="sprinkles" id="sprinkles"></div>
+
+<script>
+const arrows = ["⬆️","⬇️","⬅️","➡️"];
+let mode = "";
+let round = 0;
+let score = 0;
+let timeLeft = 3;
+let timer;
+let correct;
+let startTime;
+let totalTime = 0;
+let mistakes = 0;
+let friendData = [];
+
+const pbKey = "brain_reactor_pb";
+
+function goHome() {
+  clearInterval(timer);
+  document.querySelectorAll("div").forEach(d=>d.classList.add("hidden"));
+  home.classList.remove("hidden");
+}
+
+function startSolo() {
+  mode = "solo";
+  round = 0;
+  score = 0;
+  totalTime = 0;
+  startRound();
+}
+
+function startFriend() {
+  mode = "friend";
+  friendData = [];
+  playFriend(1);
+}
+
+function playFriend(num) {
+  round = 0;
+  score = 0;
+  totalTime = 0;
+  alert(`Friend ${num}, get ready`);
+  startRound(() => {
+    friendData.push({score, totalTime});
+    if (num === 1) {
+      setTimeout(()=>playFriend(2),5000);
+    } else {
+      decideWinner();
+    }
+  });
+}
+
+function startRound(onFinish) {
+  document.querySelectorAll("div").forEach(d=>d.classList.add("hidden"));
+  game.classList.remove("hidden");
+
+  round++;
+  generateQuestion();
+
+  timeLeft = 3;
+  startTime = performance.now();
+
+  timer = setInterval(()=>{
+    timeLeft -= 0.1;
+    timerEl.innerText = timeLeft.toFixed(1)+"s";
+    if (timeLeft <= 0) endGame(onFinish);
+  },100);
+}
+
+function generateQuestion() {
+  options.innerHTML = "";
+  document.querySelectorAll(".option").forEach(o=>o.classList.remove("active"));
+
+  const type = Math.floor(Math.random()*3);
+
+  if (type === 0) {
+    correct = arrows[Math.floor(Math.random()*4)];
+    question.innerText = correct;
+    arrows.forEach(a=>{
+      addOption(a);
+    });
+  } 
+  else if (type === 1) {
+    const colors = ["red","green","blue","yellow"];
+    correct = colors[Math.floor(Math.random()*4)];
+    question.innerHTML = `<div style="color:${correct};font-size:40px">■</div>`;
+    colors.forEach(c=>{
+      addOption(c.toUpperCase());
+    });
+  } 
+  else {
+    const a = Math.floor(Math.random()*10)+round;
+    const b = Math.floor(Math.random()*10);
+    correct = a + b;
+    question.innerText = `${a} + ${b}`;
+    let nums = new Set([correct]);
+    while (nums.size < 4) nums.add(correct + Math.floor(Math.random()*5)-2);
+    [...nums].forEach(n=>addOption(n));
+  }
+}
+
+function addOption(val) {
+  const btn = document.createElement("div");
+  btn.className = "option";
+  btn.innerText = val;
+  btn.onclick = ()=>choose(val, btn);
+  options.appendChild(btn);
+}
+
+function choose(val, el) {
+  document.querySelectorAll(".option").forEach(o=>o.classList.remove("active"));
+  el.classList.add("active");
+
+  if (val == correct) {
+    score++;
+    totalTime += (performance.now()-startTime);
+    clearInterval(timer);
+    startRound();
+  } else {
+    endGame();
+  }
+}
+
+function endGame(callback) {
+  clearInterval(timer);
+  game.classList.add("hidden");
+  result.classList.remove("hidden");
+
+  if (mode === "solo") {
+    const pb = localStorage.getItem(pbKey) || 0;
+    if (score > pb) {
+      localStorage.setItem(pbKey, score);
+      sprinkle();
+      resultText.innerText = `🎉 New Personal Best: ${score}`;
+    } else {
+      resultText.innerText = `Score: ${score} | PB: ${pb}`;
+    }
+  }
+
+  if (callback) callback();
+}
+
+function decideWinner() {
+  const [f1,f2] = friendData;
+  let winner = f1.score > f2.score ? "Friend 1" :
+               f2.score > f1.score ? "Friend 2" :
+               f1.totalTime < f2.totalTime ? "Friend 1" : "Friend 2";
+
+  sprinkle();
+  resultText.innerText = `${winner} Wins!`;
+}
+
+function sprinkle() {
+  for (let i=0;i<150;i++) {
+    const s = document.createElement("div");
+    s.className = "sprinkle";
+    s.style.left = Math.random()*100+"%";
+    sprinkles.appendChild(s);
+    setTimeout(()=>s.remove(),3000);
+  }
+}
+</script>
+</body>
+</html>
